@@ -11,10 +11,11 @@ public final class TripodRenderer extends MobRenderer<TripodEntity, TripodModel>
     private static final ResourceLocation TEXTURE =
             new ResourceLocation(TRP.MOD_ID, "textures/entity/tripod.png");
 
-    private static final float MODEL_SCALE = 2.45F;
+    // 63.8 model units / 16 units per block * 13.75 scale ≈ 55 blocks tall.
+    private static final float MODEL_SCALE = 13.75F;
 
     public TripodRenderer(EntityRendererProvider.Context context) {
-        super(context, new TripodModel(context.bakeLayer(TripodModel.LAYER_LOCATION)), 3.2F);
+        super(context, new TripodModel(context.bakeLayer(TripodModel.LAYER_LOCATION)), 12.0F);
     }
 
     @Override
