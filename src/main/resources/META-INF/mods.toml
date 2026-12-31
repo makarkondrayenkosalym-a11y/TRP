@@ -7,8 +7,8 @@ modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
 description='''
-A very large three-legged walker with a slow, weighty walking cycle.
-It follows a player while it can see them. It has no attack or extra systems.
+A 55-block-tall three-legged walker with independent leg hitboxes and an articulated walking cycle.
+It follows visible players through ordinary Minecraft terrain. No attacks or extra gameplay systems.
 '''
 
 [[dependencies.${mod_id}]]

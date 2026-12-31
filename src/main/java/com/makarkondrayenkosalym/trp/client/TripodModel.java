@@ -26,7 +26,7 @@ public final class TripodModel extends EntityModel<TripodEntity> {
     private static final String GEO = "/assets/trp/geo/tripod_geometry.json.gz";
     private static final String UV = "/assets/trp/geo/tripod_uv.json";
     private static final float TWO_PI = (float) (Math.PI * 2.0);
-    private static final float STANCE = 0.68F;
+    private static final float STANCE = 0.64F;
 
     private final ModelPart root;
     private final ModelPart body;
@@ -258,29 +258,31 @@ public final class TripodModel extends EntityModel<TripodEntity> {
             reset(animated[i], rest[i]);
         }
 
-        float weight = Math.min(1.0F, Math.abs(amount) * 2.8F);
-        if (weight < 0.01F) {
-            return;
+        // This is driven by the entity's synchronized gait phase, not vanilla limbSwing.
+        // The tripod therefore visibly walks whenever its own navigation is moving.
+        float weight = Mth.clamp(entity.getWalkAmount(), 0.0F, 1.0F);
+        float phase = entity.getWalkPhase(age - entity.tickCount);
+
+        if (weight > 0.001F) {
+            Step a = stepAt(phase);
+            Step b = stepAt(phase + TWO_PI / 3.0F);
+            Step c = stepAt(phase + TWO_PI * 2.0F / 3.0F);
+
+            animateLeg(legA, a, weight);
+            animateLeg(legB, b, weight);
+            animateLeg(legC, c, weight);
+
+            float averageLift = (a.lift() + b.lift() + c.lift()) / 3.0F;
+            float sway = (float) Math.sin(phase * 0.5F);
+            body.y -= averageLift * 0.18F * weight;
+            body.zRot += sway * 0.018F * weight;
+            body.xRot += ((a.impact() + b.impact() + c.impact()) / 3.0F) * 0.014F * weight;
+            head.zRot -= sway * 0.018F * weight;
+            head.xRot += (float) Math.sin(phase + 0.45F) * 0.012F * weight;
         }
-
-        float phase = limbSwing * 0.6662F;
-        Step a = stepAt(phase);
-        Step b = stepAt(phase + TWO_PI / 3.0F);
-        Step c = stepAt(phase + TWO_PI * 2.0F / 3.0F);
-
-        animateLeg(legA, a, weight);
-        animateLeg(legB, b, weight);
-        animateLeg(legC, c, weight);
-
-        float averageLift = (a.lift() + b.lift() + c.lift()) / 3.0F;
-        float sway = (float) Math.sin(phase * 0.5F);
-        body.y -= averageLift * 0.045F * weight;
-        body.zRot += sway * 0.008F * weight;
-        body.xRot += ((a.impact() + b.impact() + c.impact()) / 3.0F) * 0.008F * weight;
 
         head.xRot += headPitch * ((float) Math.PI / 180.0F) * 0.28F;
         head.yRot += netHeadYaw * ((float) Math.PI / 180.0F) * 0.28F;
-        head.zRot -= sway * 0.009F * weight;
     }
 
     private static Step stepAt(float phase) {
@@ -290,27 +292,27 @@ public final class TripodModel extends EntityModel<TripodEntity> {
         }
         float cycle = wrapped / TWO_PI;
 
-        float hipAmplitude = 0.13F;
+        // A broad, visible stride: long planted phase, then a clearly lifted swing.
+        float hipAmplitude = 0.34F;
         float hip;
         float knee;
-        float ankle;
         float lift = 0.0F;
         float impact = 0.0F;
 
         if (cycle < STANCE) {
             float t = cycle / STANCE;
             hip = hipAmplitude - 2.0F * hipAmplitude * t;
-            knee = -0.018F;
-            ankle = -hip * 0.32F - knee * 0.45F;
+            knee = 0.025F;
         } else {
             float t = (cycle - STANCE) / (1.0F - STANCE);
             float eased = t * t * (3.0F - 2.0F * t);
             hip = -hipAmplitude + 2.0F * hipAmplitude * eased;
             lift = (float) Math.sin(Math.PI * t);
-            knee = 0.34F * lift;
-            ankle = -hip * 0.32F - knee * 0.58F;
+            knee = 0.66F * lift;
             impact = (float) Math.pow(Math.max(0.0F, Math.cos(Math.PI * t)), 8.0);
         }
+
+        float ankle = -hip * 0.48F - knee * 0.72F;
         return new Step(hip, knee, ankle, lift, impact);
     }
 
@@ -325,14 +327,16 @@ public final class TripodModel extends EntityModel<TripodEntity> {
     private static void animateLeg(LegRig leg, Step step, float weight) {
         float sign = leg.direction;
         ModelPart[] p = leg.chain;
+
+        // Distribute motion through every link so the joints remain one connected chain.
         rotateOnAxis(p[0], leg.rotateAroundZ, step.hip() * 0.10F * sign * weight);
-        rotateOnAxis(p[1], leg.rotateAroundZ, step.hip() * 0.82F * sign * weight);
-        rotateOnAxis(p[2], leg.rotateAroundZ, step.hip() * 0.05F * sign * weight);
+        rotateOnAxis(p[1], leg.rotateAroundZ, step.hip() * 0.68F * sign * weight);
+        rotateOnAxis(p[2], leg.rotateAroundZ, step.hip() * 0.08F * sign * weight);
         rotateOnAxis(p[3], leg.rotateAroundZ, step.hip() * 0.08F * sign * weight);
         rotateOnAxis(p[4], leg.rotateAroundZ,
-                (step.knee() + step.hip() * 0.10F) * sign * weight);
-        rotateOnAxis(p[5], leg.rotateAroundZ, step.knee() * 0.22F * sign * weight);
-        rotateOnAxis(p[6], leg.rotateAroundZ, step.ankle() * sign * weight);
+                (step.knee() + step.hip() * 0.10F) * 0.72F * sign * weight);
+        rotateOnAxis(p[5], leg.rotateAroundZ, step.knee() * 0.30F * sign * weight);
+        rotateOnAxis(p[6], leg.rotateAroundZ, step.ankle() * 0.68F * sign * weight);
     }
 
     /** Draw only the optic housing/lens for the full-bright emissive pass. */
