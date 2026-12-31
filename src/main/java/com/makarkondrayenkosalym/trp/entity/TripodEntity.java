@@ -20,7 +20,7 @@ public final class TripodEntity extends PathfinderMob {
     public static AttributeSupplier.Builder createAttributes() {
         return Mob.createMobAttributes()
                 .add(Attributes.MAX_HEALTH, 200.0D)
-                .add(Attributes.MOVEMENT_SPEED, 0.28D)
+                .add(Attributes.MOVEMENT_SPEED, 0.20D)
                 .add(Attributes.FOLLOW_RANGE, 72.0D)
                 .add(Attributes.KNOCKBACK_RESISTANCE, 1.0D);
     }
@@ -35,15 +35,19 @@ public final class TripodEntity extends PathfinderMob {
         return false;
     }
 
-    /** Keep the extended feet visible even though the pathfinding hitbox is kept compact. */
+    /** Keep the huge visual rig in view while the compact pathfinding box navigates terrain. */
     @Override
     public AABB getBoundingBoxForCulling() {
-        return super.getBoundingBoxForCulling().inflate(18.0D, 0.0D, 18.0D);
+        AABB box = super.getBoundingBoxForCulling();
+        return new AABB(
+                box.minX - 6.0D, box.minY, box.minZ - 13.0D,
+                box.maxX + 6.0D, box.maxY + 51.0D, box.maxZ + 13.0D
+        );
     }
 
     private static final class FollowVisiblePlayerGoal extends Goal {
         private static final double SEARCH_RANGE = 72.0D;
-        private static final double STOP_DISTANCE = 7.0D;
+        private static final double STOP_DISTANCE = 4.0D;
         private static final int FORGET_AFTER_TICKS = 50;
 
         private final TripodEntity tripod;
@@ -64,21 +68,18 @@ public final class TripodEntity extends PathfinderMob {
 
             Player nearestVisible = null;
             double nearestDistance = SEARCH_RANGE * SEARCH_RANGE;
-
             for (Player player : tripod.level().players()) {
                 if (!player.isAlive() || player.isSpectator()) {
                     continue;
                 }
-
                 double distance = tripod.distanceToSqr(player);
                 if (distance <= nearestDistance && tripod.hasLineOfSight(player)) {
                     nearestVisible = player;
                     nearestDistance = distance;
                 }
             }
-
-            this.target = nearestVisible;
-            return this.target != null;
+            target = nearestVisible;
+            return target != null;
         }
 
         @Override
@@ -102,26 +103,21 @@ public final class TripodEntity extends PathfinderMob {
             if (target == null) {
                 return;
             }
-
             if (tripod.hasLineOfSight(target)) {
                 unseenTicks = 0;
             } else {
                 unseenTicks++;
             }
-
-            tripod.getLookControl().setLookAt(target, 18.0F, 18.0F);
+            tripod.getLookControl().setLookAt(target, 12.0F, 12.0F);
 
             if (--repathTicks <= 0) {
-                double distance = tripod.distanceToSqr(target);
                 PathNavigation navigation = tripod.getNavigation();
-
-                if (distance > STOP_DISTANCE * STOP_DISTANCE) {
-                    navigation.moveTo(target, 0.32D);
+                if (tripod.distanceToSqr(target) > STOP_DISTANCE * STOP_DISTANCE) {
+                    navigation.moveTo(target, 0.24D);
                 } else {
                     navigation.stop();
                 }
-
-                repathTicks = 8;
+                repathTicks = 10;
             }
         }
 

@@ -16,33 +16,90 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.zip.GZIPInputStream;
 
-/** Renders the supplied Blockbench tripod geometry with a small heavy walking cycle. */
+/**
+ * Blockbench tripod rig. The legs use a staggered tripod gait: two feet support
+ * the body while the third swings forward, then the support pattern transfers.
+ */
 public final class TripodModel extends EntityModel<TripodEntity> {
     public static final ModelLayerLocation LAYER_LOCATION =
             new ModelLayerLocation(new ResourceLocation(TRP.MOD_ID, "tripod"), "main");
     private static final String GEO = "/assets/trp/geo/tripod_geometry.json.gz";
     private static final String UV = "/assets/trp/geo/tripod_uv.json";
+    private static final float TWO_PI = (float) (Math.PI * 2.0);
+    private static final float STANCE = 0.68F;
 
-    private final ModelPart root, body, head, legA, legB, legC, kneeA, kneeB, kneeC, footA, footB, footC;
+    private final ModelPart root;
+    private final ModelPart body;
+    private final ModelPart head;
+    private final ModelPart eyeLens;
+    private final LegRig legA;
+    private final LegRig legB;
+    private final LegRig legC;
     private final ModelPart[] animated;
     private final float[][] rest;
+
+    private static final class LegRig {
+        private final ModelPart[] chain;
+        private final boolean rotateAroundZ;
+        private final float direction;
+
+        private LegRig(ModelPart[] chain, boolean rotateAroundZ, float direction) {
+            this.chain = chain;
+            this.rotateAroundZ = rotateAroundZ;
+            this.direction = direction;
+        }
+    }
+
+    private record Step(float hip, float knee, float ankle, float lift, float impact) {
+    }
 
     public TripodModel(ModelPart baked) {
         root = baked.getChild("bone");
         body = root.getChild("bone5");
         head = root.getChild("head");
-        legA = body.getChild("bone10");
-        legB = body.getChild("bone25");
-        legC = body.getChild("bone6");
-        kneeA = legA.getChild("bone15").getChild("bone14").getChild("bone16").getChild("bone17");
-        footA = kneeA.getChild("bone18").getChild("bone19");
-        kneeB = legB.getChild("bone26").getChild("bone27").getChild("bone28").getChild("bone29").getChild("bone30");
-        footB = kneeB.getChild("bone31");
-        kneeC = legC.getChild("bone11").getChild("bone20").getChild("bone21").getChild("bone22").getChild("bone23");
-        footC = kneeC.getChild("bone24");
-        animated = new ModelPart[]{body, head, legA, legB, legC, kneeA, kneeB, kneeC, footA, footB, footC};
+        eyeLens = head.getChild("bone8");
+
+        // Leg A: shoulder -> upper link -> knee -> ankle -> foot.
+        ModelPart a0 = body.getChild("bone10");
+        ModelPart a1 = a0.getChild("bone15");
+        ModelPart a2 = a1.getChild("bone14");
+        ModelPart a3 = a2.getChild("bone16");
+        ModelPart a4 = a3.getChild("bone17");
+        ModelPart a5 = a4.getChild("bone18");
+        ModelPart a6 = a5.getChild("bone19");
+        legA = new LegRig(new ModelPart[]{a0, a1, a2, a3, a4, a5, a6}, false, 1.0F);
+
+        // Leg B is mirrored across the tripod. Its local X swing axis is reversed.
+        ModelPart b0 = body.getChild("bone25");
+        ModelPart b1 = b0.getChild("bone26");
+        ModelPart b2 = b1.getChild("bone27");
+        ModelPart b3 = b2.getChild("bone28");
+        ModelPart b4 = b3.getChild("bone29");
+        ModelPart b5 = b4.getChild("bone30");
+        ModelPart b6 = b5.getChild("bone31");
+        legB = new LegRig(new ModelPart[]{b0, b1, b2, b3, b4, b5, b6}, false, -1.0F);
+
+        // Leg C sits on the third side; its swing plane is local Z, not X.
+        ModelPart c0 = body.getChild("bone6");
+        ModelPart c1 = c0.getChild("bone11");
+        ModelPart c2 = c1.getChild("bone20");
+        ModelPart c3 = c2.getChild("bone21");
+        ModelPart c4 = c3.getChild("bone22");
+        ModelPart c5 = c4.getChild("bone23");
+        ModelPart c6 = c5.getChild("bone24");
+        legC = new LegRig(new ModelPart[]{c0, c1, c2, c3, c4, c5, c6}, true, 1.0F);
+
+        List<ModelPart> parts = new ArrayList<>();
+        parts.add(body);
+        parts.add(head);
+        parts.addAll(Arrays.asList(legA.chain));
+        parts.addAll(Arrays.asList(legB.chain));
+        parts.addAll(Arrays.asList(legC.chain));
+        animated = parts.toArray(new ModelPart[0]);
         rest = new float[animated.length][];
-        for (int i = 0; i < animated.length; i++) rest[i] = pose(animated[i]);
+        for (int i = 0; i < animated.length; i++) {
+            rest[i] = pose(animated[i]);
+        }
     }
 
     public static LayerDefinition createBodyLayer() {
@@ -52,13 +109,22 @@ public final class TripodModel extends EntityModel<TripodEntity> {
         Map<String, JsonObject> cubes = indexArray(model.getAsJsonArray("elements"));
         Map<String, JsonObject> nodes = new HashMap<>();
         JsonArray outline = model.getAsJsonArray("outliner");
-        for (JsonElement element : outline) indexNode(element, nodes);
+        for (JsonElement element : outline) {
+            indexNode(element, nodes);
+        }
+
+        // Vanilla living-entity models place the foot baseline at 24 model pixels.
+        // The 13.75 renderer scale is applied before the vanilla -1.501 translation,
+        // so the Blockbench bottom must be mapped to that 24px baseline.
         float[] origin = vec(uvFile.getAsJsonArray("entityOrigin"));
         MeshDefinition mesh = new MeshDefinition();
         for (JsonElement element : outline) {
-            buildGroup(element.getAsJsonObject(), mesh.getRoot(), origin, groups, cubes, nodes, uvFile.getAsJsonObject("cubes"));
+            buildGroup(element.getAsJsonObject(), mesh.getRoot(), origin, groups, cubes, nodes,
+                    uvFile.getAsJsonObject("cubes"));
         }
-        return LayerDefinition.create(mesh, uvFile.get("textureWidth").getAsInt(), uvFile.get("textureHeight").getAsInt());
+        return LayerDefinition.create(mesh,
+                uvFile.get("textureWidth").getAsInt(),
+                uvFile.get("textureHeight").getAsInt());
     }
 
     private static Map<String, JsonObject> indexArray(JsonArray array) {
@@ -71,11 +137,15 @@ public final class TripodModel extends EntityModel<TripodEntity> {
     }
 
     private static void indexNode(JsonElement element, Map<String, JsonObject> result) {
-        if (!element.isJsonObject()) return;
+        if (!element.isJsonObject()) {
+            return;
+        }
         JsonObject object = element.getAsJsonObject();
         result.put(object.get("uuid").getAsString(), object);
         if (object.has("children")) {
-            for (JsonElement child : object.getAsJsonArray("children")) indexNode(child, result);
+            for (JsonElement child : object.getAsJsonArray("children")) {
+                indexNode(child, result);
+            }
         }
     }
 
@@ -83,14 +153,20 @@ public final class TripodModel extends EntityModel<TripodEntity> {
                                    Map<String, JsonObject> groups, Map<String, JsonObject> cubes,
                                    Map<String, JsonObject> nodes, JsonObject uv) {
         JsonObject data = groups.get(node.get("uuid").getAsString());
-        if (data == null) return;
+        if (data == null) {
+            return;
+        }
         float[] pivot = vec(data.getAsJsonArray("origin"));
         float[] off = offset(pivot, parentPivot);
         float[] rot = rotation(data.getAsJsonArray("rotation"));
-        PartDefinition part = parent.addOrReplaceChild(clean(data.get("name").getAsString()),
+        PartDefinition part = parent.addOrReplaceChild(
+                clean(data.get("name").getAsString()),
                 CubeListBuilder.create(),
                 PartPose.offsetAndRotation(off[0], off[1], off[2], rot[0], rot[1], rot[2]));
-        if (!node.has("children")) return;
+
+        if (!node.has("children")) {
+            return;
+        }
         for (JsonElement child : node.getAsJsonArray("children")) {
             if (child.isJsonObject()) {
                 buildGroup(child.getAsJsonObject(), part, pivot, groups, cubes, nodes, uv);
@@ -98,7 +174,9 @@ public final class TripodModel extends EntityModel<TripodEntity> {
                 String id = child.getAsString();
                 if (groups.containsKey(id)) {
                     JsonObject groupNode = nodes.get(id);
-                    if (groupNode != null) buildGroup(groupNode, part, pivot, groups, cubes, nodes, uv);
+                    if (groupNode != null) {
+                        buildGroup(groupNode, part, pivot, groups, cubes, nodes, uv);
+                    }
                 } else if (cubes.containsKey(id)) {
                     buildCube(cubes.get(id), part, pivot, uv);
                 }
@@ -113,19 +191,24 @@ public final class TripodModel extends EntityModel<TripodEntity> {
         float[] off = offset(pivot, parentPivot);
         float[] rot = rotation(cube.getAsJsonArray("rotation"));
         JsonArray tex = uv.getAsJsonArray(cube.get("uuid").getAsString());
-        CubeListBuilder box = CubeListBuilder.create().texOffs(tex.get(0).getAsInt(), tex.get(1).getAsInt())
+        CubeListBuilder box = CubeListBuilder.create()
+                .texOffs(tex.get(0).getAsInt(), tex.get(1).getAsInt())
                 .addBox(from[0] - pivot[0], pivot[1] - to[1], from[2] - pivot[2],
                         to[0] - from[0], to[1] - from[1], to[2] - from[2]);
-        parent.addOrReplaceChild("cube_" + cube.get("uuid").getAsString().replace("-", ""), box,
+        parent.addOrReplaceChild("cube_" + cube.get("uuid").getAsString().replace("-", ""),
+                box,
                 PartPose.offsetAndRotation(off[0], off[1], off[2], rot[0], rot[1], rot[2]));
     }
 
     private static JsonObject read(String path) {
         try (InputStream raw = TripodModel.class.getResourceAsStream(path)) {
-            if (raw == null) throw new IllegalStateException("Missing model resource " + path);
+            if (raw == null) {
+                throw new IllegalStateException("Missing model resource " + path);
+            }
             InputStream decoded = path.endsWith(".gz") ? new GZIPInputStream(raw) : raw;
             try (InputStream in = decoded) {
-                return JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject();
+                return JsonParser.parseReader(
+                        new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject();
             }
         } catch (Exception exception) {
             throw new IllegalStateException("Could not load model resource " + path, exception);
@@ -141,7 +224,9 @@ public final class TripodModel extends EntityModel<TripodEntity> {
     }
 
     private static float[] rotation(JsonArray array) {
-        if (array == null || array.size() < 3) return new float[]{0.0F, 0.0F, 0.0F};
+        if (array == null || array.size() < 3) {
+            return new float[]{0.0F, 0.0F, 0.0F};
+        }
         return new float[]{
                 (float) Math.toRadians(-array.get(0).getAsFloat()),
                 (float) Math.toRadians(array.get(1).getAsFloat()),
@@ -158,39 +243,105 @@ public final class TripodModel extends EntityModel<TripodEntity> {
     }
 
     private static void reset(ModelPart part, float[] pose) {
-        part.x = pose[0]; part.y = pose[1]; part.z = pose[2];
-        part.xRot = pose[3]; part.yRot = pose[4]; part.zRot = pose[5];
+        part.x = pose[0];
+        part.y = pose[1];
+        part.z = pose[2];
+        part.xRot = pose[3];
+        part.yRot = pose[4];
+        part.zRot = pose[5];
     }
 
     @Override
-    public void setupAnim(TripodEntity entity, float limbSwing, float amount, float age, float yaw, float pitch) {
-        for (int i = 0; i < animated.length; i++) reset(animated[i], rest[i]);
-        float weight = Math.min(1.0F, Math.abs(amount) * 2.5F);
-        if (weight < 0.015F) return;
+    public void setupAnim(TripodEntity entity, float limbSwing, float amount, float age,
+                          float netHeadYaw, float headPitch) {
+        for (int i = 0; i < animated.length; i++) {
+            reset(animated[i], rest[i]);
+        }
 
-        float phase = limbSwing * 0.58F;
-        float stepA = (float) Math.sin(phase);
-        float stepB = (float) Math.sin(phase + 2.0943951F);
-        float stepC = (float) Math.sin(phase + 4.1887902F);
-        animateLeg(legA, kneeA, footA, stepA, weight);
-        animateLeg(legB, kneeB, footB, stepB, weight);
-        animateLeg(legC, kneeC, footC, stepC, weight);
+        float weight = Math.min(1.0F, Math.abs(amount) * 2.8F);
+        if (weight < 0.01F) {
+            return;
+        }
 
-        float impact = Math.max(0.0F, (float) Math.cos(phase * 3.0F));
+        float phase = limbSwing * 0.6662F;
+        Step a = stepAt(phase);
+        Step b = stepAt(phase + TWO_PI / 3.0F);
+        Step c = stepAt(phase + TWO_PI * 2.0F / 3.0F);
+
+        animateLeg(legA, a, weight);
+        animateLeg(legB, b, weight);
+        animateLeg(legC, c, weight);
+
+        float averageLift = (a.lift() + b.lift() + c.lift()) / 3.0F;
         float sway = (float) Math.sin(phase * 0.5F);
-        body.y += impact * 0.75F * weight;
-        body.zRot += sway * 0.025F * weight;
-        head.xRot += pitch * ((float) Math.PI / 180.0F) * 0.32F - impact * 0.04F * weight;
-        head.yRot += yaw * ((float) Math.PI / 180.0F) * 0.32F + sway * 0.012F * weight;
-        head.zRot += sway * 0.022F * weight;
+        body.y -= averageLift * 0.045F * weight;
+        body.zRot += sway * 0.008F * weight;
+        body.xRot += ((a.impact() + b.impact() + c.impact()) / 3.0F) * 0.008F * weight;
+
+        head.xRot += headPitch * ((float) Math.PI / 180.0F) * 0.28F;
+        head.yRot += netHeadYaw * ((float) Math.PI / 180.0F) * 0.28F;
+        head.zRot -= sway * 0.009F * weight;
     }
 
-    private static void animateLeg(ModelPart upper, ModelPart knee, ModelPart foot, float stride, float weight) {
-        upper.xRot += stride * 0.27F * weight;
-        upper.zRot += (float) Math.cos(stride * 2.0F) * 0.025F * weight;
-        float lift = Math.max(0.0F, -stride);
-        knee.xRot += lift * 0.34F * weight;
-        foot.xRot -= lift * 0.10F * weight;
+    private static Step stepAt(float phase) {
+        float wrapped = phase % TWO_PI;
+        if (wrapped < 0.0F) {
+            wrapped += TWO_PI;
+        }
+        float cycle = wrapped / TWO_PI;
+
+        float hipAmplitude = 0.13F;
+        float hip;
+        float knee;
+        float ankle;
+        float lift = 0.0F;
+        float impact = 0.0F;
+
+        if (cycle < STANCE) {
+            float t = cycle / STANCE;
+            hip = hipAmplitude - 2.0F * hipAmplitude * t;
+            knee = -0.018F;
+            ankle = -hip * 0.32F - knee * 0.45F;
+        } else {
+            float t = (cycle - STANCE) / (1.0F - STANCE);
+            float eased = t * t * (3.0F - 2.0F * t);
+            hip = -hipAmplitude + 2.0F * hipAmplitude * eased;
+            lift = (float) Math.sin(Math.PI * t);
+            knee = 0.34F * lift;
+            ankle = -hip * 0.32F - knee * 0.58F;
+            impact = (float) Math.pow(Math.max(0.0F, Math.cos(Math.PI * t)), 8.0);
+        }
+        return new Step(hip, knee, ankle, lift, impact);
+    }
+
+    private static void rotateOnAxis(ModelPart part, boolean aroundZ, float angle) {
+        if (aroundZ) {
+            part.zRot += angle;
+        } else {
+            part.xRot += angle;
+        }
+    }
+
+    private static void animateLeg(LegRig leg, Step step, float weight) {
+        float sign = leg.direction;
+        ModelPart[] p = leg.chain;
+        rotateOnAxis(p[0], leg.rotateAroundZ, step.hip() * 0.10F * sign * weight);
+        rotateOnAxis(p[1], leg.rotateAroundZ, step.hip() * 0.82F * sign * weight);
+        rotateOnAxis(p[2], leg.rotateAroundZ, step.hip() * 0.05F * sign * weight);
+        rotateOnAxis(p[3], leg.rotateAroundZ, step.hip() * 0.08F * sign * weight);
+        rotateOnAxis(p[4], leg.rotateAroundZ,
+                (step.knee() + step.hip() * 0.10F) * sign * weight);
+        rotateOnAxis(p[5], leg.rotateAroundZ, step.knee() * 0.22F * sign * weight);
+        rotateOnAxis(p[6], leg.rotateAroundZ, step.ankle() * sign * weight);
+    }
+
+    /** Draw only the optic housing/lens for the full-bright emissive pass. */
+    public void renderEye(PoseStack poseStack, VertexConsumer buffer, int packedLight, int packedOverlay) {
+        poseStack.pushPose();
+        root.translateAndRotate(poseStack);
+        head.translateAndRotate(poseStack);
+        eyeLens.render(poseStack, buffer, packedLight, packedOverlay);
+        poseStack.popPose();
     }
 
     @Override

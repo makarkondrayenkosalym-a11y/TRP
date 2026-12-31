@@ -32,7 +32,7 @@ public final class TRP {
     public static final RegistryObject<EntityType<TripodEntity>> TRIPOD =
             ENTITY_TYPES.register("tripod", () -> EntityType.Builder
                     .of(TripodEntity::new, MobCategory.MONSTER)
-                    .sized(10.0F, 55.0F)
+                    .sized(3.0F, 4.5F)
                     .clientTrackingRange(32)
                     .updateInterval(2)
                     .build("trp:tripod"));
