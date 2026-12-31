@@ -28,9 +28,8 @@ public final class TripodModel extends EntityModel<TripodEntity> {
     private final float[][] rest;
 
     public TripodModel(ModelPart baked) {
-        root = baked;
-        ModelPart legRoot = root.getChild("bone");
-        body = legRoot.getChild("bone5");
+        root = baked.getChild("bone");
+        body = root.getChild("bone5");
         head = root.getChild("head");
         legA = body.getChild("bone10");
         legB = body.getChild("bone25");
