@@ -2,13 +2,14 @@ package com.makarkondrayenkosalym.trp.entity;
 
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
-import net.minecraft.world.entity.monster.PathfinderMob;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 
 public final class TripodEntity extends PathfinderMob {
     public TripodEntity(EntityType<? extends PathfinderMob> entityType, Level level) {
@@ -32,6 +33,12 @@ public final class TripodEntity extends PathfinderMob {
     @Override
     public boolean removeWhenFarAway(double distanceToClosestPlayer) {
         return false;
+    }
+
+    /** Keep the extended feet visible even though the pathfinding hitbox is kept compact. */
+    @Override
+    public AABB getBoundingBoxForCulling() {
+        return super.getBoundingBoxForCulling().inflate(18.0D, 0.0D, 18.0D);
     }
 
     private static final class FollowVisiblePlayerGoal extends Goal {
