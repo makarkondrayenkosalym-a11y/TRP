@@ -8,17 +8,17 @@ import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
 import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.EntityRenderersEvent;
 import net.minecraftforge.common.ForgeSpawnEggItem;
 import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
 import net.minecraftforge.event.entity.EntityAttributeCreationEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.fml.javaflmmod.FMLJavaModLoadingContext;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import net.minecraftforge.registries.DeferredRegister;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.RegistryObject;
-import net.minecraftforge.client.event.EntityRenderersEvent;
 
 @Mod(TRP.MOD_ID)
 public final class TRP {
@@ -66,12 +66,12 @@ public final class TRP {
         }
 
         @SubscribeEvent
-        public static void registerLayerDefinitions(EntityRendersEvent.RegisterLayerDefinitions event) {
+        public static void registerLayerDefinitions(EntityRenderersEvent.RegisterLayerDefinitions event) {
             event.registerLayerDefinition(TripodModel.LAYER_LOCATION, TripodModel::createBodyLayer);
         }
 
         @SubscribeEvent
-        public static void registerEntityRenderers(EntityRendersEvent.RegisterRenderers event) {
+        public static void registerEntityRenderers(EntityRenderersEvent.RegisterRenderers event) {
             event.registerEntityRenderer(TRIPOD.get(), TripodRenderer::new);
         }
     }
