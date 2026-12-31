@@ -1,14 +1,13 @@
 # TRP
 
-A standalone Minecraft Forge 1.20.1 mod featuring one enormous three-legged walker.
+A standalone Forge 1.20.1 mod featuring one enormous three-legged walker.
 
 ## Behaviour
 
 - Uses the geometry and bone hierarchy from the supplied Blockbench model.
-- Stands roughly ten blocks tall in game.
-- Walks toward the nearest visible player within 72 blocks.
-- Uses a slow three-leg stride with staggered leg timing, subtle body settling, and delayed head movement to convey weight.
-- Stops when close to the player and forgets a target after losing sight for a short time.
+- Stands roughly 55 blocks tall in game.
+- Has a slow three-leg walking cycle, slight body settling, and a small delayed head recoil.
+- Walks toward a nearby player while it has line of sight.
 - Has no attacks, weapons, extra mobs, drops, or additional gameplay systems.
 
 ## Run
@@ -17,6 +16,6 @@ A standalone Minecraft Forge 1.20.1 mod featuring one enormous three-legged walk
 - Forge 47.2.0
 - Java 17
 
-Use the Tripod Spawn Egg in the Spawn Eggs creative tab, or run `/summon trp:tripod`.
+Use the Tripod Spawn Egg from the Spawn Eggs creative tab, or run `/summon trp:tripod`.
 
 GitHub Actions builds the mod on each push to `main` and uploads the compiled JAR as a workflow artifact.
