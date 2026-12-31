@@ -352,6 +352,7 @@ public final class TripodModel extends EntityModel<TripodEntity> {
     @Override
     public void renderToBuffer(PoseStack stack, VertexConsumer buffer, int light, int overlay,
                                float red, float green, float blue, float alpha) {
-        root.render(stack, buffer, light, overlay, red, green, blue, alpha);
+        // Slight cool-steel lift keeps the existing UV texture readable without flattening its shadows.
+        root.render(stack, buffer, light, overlay, red * 1.08F, green * 1.09F, blue * 1.10F, alpha);
     }
 }
