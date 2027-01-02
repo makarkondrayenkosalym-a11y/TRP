@@ -94,7 +94,7 @@ public final class TripodClientEffects {
             return;
         }
 
-        float time = minecraft.player.tickCount + event.getPartialTick();
+        float time = minecraft.player.tickCount + (float) event.getPartialTick();
         float strength = cameraShake;
         event.setPitch(event.getPitch() + Mth.sin(time * 0.92F) * strength * 0.34F);
         event.setYaw(event.getYaw() + Mth.cos(time * 0.68F) * strength * 0.20F);
