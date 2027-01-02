@@ -87,7 +87,7 @@ tasks.named('processResources').configure {
 
             // Fine scratches and bright machined nicks.
             if (width >= 4 && height >= 2) {
-                int scratchCount = Math.max(1, (width * height) / 65)
+                int scratchCount = Math.max(1, (width * height).intdiv(65))
                 for (int i = 0; i < scratchCount; i++) {
                     int sx = x0 + random.nextInt(width)
                     int sy = y0 + random.nextInt(height)
