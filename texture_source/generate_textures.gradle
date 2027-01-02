@@ -1,0 +1,219 @@
+import groovy.json.JsonSlurper
+import java.awt.image.BufferedImage
+import javax.imageio.ImageIO
+import java.util.Random
+import java.util.zip.GZIPInputStream
+
+/*
+ * Builds the Blockbench UV atlas directly from the source mesh. This keeps
+ * every cube face in its original packed UV position and avoids hand-encoded
+ * PNG payloads, which are easy to corrupt while editing.
+ */
+tasks.named('processResources').configure {
+    def geometryInput = file('src/main/resources/assets/trp/geo/tripod_geometry.json.gz')
+    def uvInput = file('src/main/resources/assets/trp/geo/tripod_uv.json')
+    inputs.files(geometryInput, uvInput)
+
+    doLast {
+        def slurper = new JsonSlurper()
+        def geometry = new GZIPInputStream(new FileInputStream(geometryInput)).withCloseable {
+            slurper.parse(it)
+        }
+        def uvData = slurper.parse(uvInput)
+        int atlasWidth = (int) uvData.textureWidth
+        int atlasHeight = (int) uvData.textureHeight
+        def atlas = new BufferedImage(atlasWidth, atlasHeight, BufferedImage.TYPE_INT_ARGB)
+
+        def clamp8 = { double value ->
+            (int) Math.max(0L, Math.min(255L, Math.round(value)))
+        }
+        def argb = { int red, int green, int blue, int alpha ->
+            ((alpha & 255) << 24) | ((red & 255) << 16) | ((green & 255) << 8) | (blue & 255)
+        }
+
+        def drawFace = { int x0, int y0, int x1, int y1, int[] base, int faceIndex,
+                         String uuid, boolean hazard ->
+            int width = x1 - x0
+            int height = y1 - y0
+            if (width <= 0 || height <= 0) {
+                return
+            }
+
+            long seed = ((long) uuid.hashCode() * 31L) + (long) faceIndex * 7919L
+            Random random = new Random(seed)
+            double[] lighting = [1.13D, 0.66D, 0.83D, 1.02D, 0.77D, 0.91D] as double[]
+
+            for (int y = y0; y < y1; y++) {
+                for (int x = x0; x < x1; x++) {
+                    int edge = Math.min(Math.min(x - x0, x1 - 1 - x),
+                            Math.min(y - y0, y1 - 1 - y))
+                    double noise = random.nextDouble() * 18.0D - 9.0D
+                    double brushed = 3.8D * Math.sin((y - y0) * 1.45D)
+                            + 1.8D * Math.sin((x - x0) * 1.9D)
+                    double bevel = edge == 0 ? 13.0D : (edge == 1 ? 3.0D : 0.0D)
+                    double factor = lighting[faceIndex] + (noise + bevel) / 100.0D
+                    int red = clamp8(base[0] * factor + brushed + random.nextDouble() * 5.0D - 2.5D)
+                    int green = clamp8(base[1] * factor + brushed + random.nextDouble() * 5.0D - 2.5D)
+                    int blue = clamp8(base[2] * factor + brushed + random.nextDouble() * 5.0D - 2.5D)
+
+                    double mote = random.nextDouble()
+                    if (mote < 0.016D) {
+                        red = clamp8(red + 23); green = clamp8(green + 25); blue = clamp8(blue + 27)
+                    } else if (mote > 0.994D) {
+                        red = clamp8(red - 34); green = clamp8(green - 31); blue = clamp8(blue - 27)
+                    }
+                    // Rare oxidized pinpricks keep the metal from looking airbrushed.
+                    if (random.nextDouble() < 0.007D) {
+                        green = clamp8(green + 13); blue = clamp8(blue + 8)
+                    }
+                    atlas.setRGB(x, y, argb(red, green, blue, 255))
+                }
+            }
+
+            if (width >= 3 && height >= 3) {
+                for (int x = x0; x < x1; x++) {
+                    int top = atlas.getRGB(x, y0)
+                    atlas.setRGB(x, y0, argb(
+                            clamp8(((top >> 16) & 255) + 22),
+                            clamp8(((top >> 8) & 255) + 24),
+                            clamp8((top & 255) + 26), 255))
+                    int bottom = atlas.getRGB(x, y1 - 1)
+                    atlas.setRGB(x, y1 - 1, argb(
+                            clamp8(((bottom >> 16) & 255) - 21),
+                            clamp8(((bottom >> 8) & 255) - 19),
+                            clamp8((bottom & 255) - 17), 255))
+                }
+            }
+
+            // Fine scratches and bright machined nicks.
+            if (width >= 4 && height >= 2) {
+                int scratchCount = Math.max(1, (width * height) / 65)
+                for (int i = 0; i < scratchCount; i++) {
+                    int sx = x0 + random.nextInt(width)
+                    int sy = y0 + random.nextInt(height)
+                    int length = 1 + random.nextInt(Math.max(1, Math.min(4, width)))
+                    boolean bright = random.nextBoolean()
+                    for (int n = 0; n < length && sx + n < x1; n++) {
+                        int r = bright ? clamp8(base[0] + 47) : clamp8(base[0] - 25)
+                        int g = bright ? clamp8(base[1] + 49) : clamp8(base[1] - 23)
+                        int b = bright ? clamp8(base[2] + 50) : clamp8(base[2] - 21)
+                        atlas.setRGB(sx + n, sy, argb(r, g, b, 255))
+                    }
+                }
+            }
+
+            // Recessed bolts on the larger armor plates.
+            if (width >= 7 && height >= 6) {
+                int[][] bolts = [
+                        [x0 + 2, y0 + 2], [x1 - 3, y0 + 2],
+                        [x0 + 2, y1 - 3], [x1 - 3, y1 - 3]
+                ] as int[][]
+                bolts.each { int[] bolt ->
+                    atlas.setRGB(bolt[0], bolt[1], argb(27, 33, 36, 255))
+                    if (bolt[0] + 1 < x1) {
+                        atlas.setRGB(bolt[0] + 1, bolt[1], argb(172, 181, 182, 255))
+                    }
+                }
+            }
+
+            // Narrow amber hazard bars are used sparingly, like aged film-prop markings.
+            if (hazard && width >= 6 && height >= 4) {
+                int lineY = y0 + 1
+                for (int x = x0 + 1; x < x1 - 1; x++) {
+                    if ((x - x0) % 3 != 2) {
+                        atlas.setRGB(x, lineY, argb(218, 132, 47, 255))
+                    }
+                }
+                if (lineY + 1 < y1 - 1) {
+                    for (int x = x0 + 1; x < x1 - 1; x++) {
+                        if ((x - x0) % 3 != 2) {
+                            atlas.setRGB(x, lineY + 1, argb(66, 52, 40, 255))
+                        }
+                    }
+                }
+            }
+        }
+
+        geometry.elements.eachWithIndex { cube, index ->
+            def uv = uvData.cubes[cube.uuid]
+            if (uv == null) {
+                throw new GradleException("Missing UV coordinates for cube " + cube.uuid)
+            }
+            double[] from = cube.from as double[]
+            double[] to = cube.to as double[]
+            double width = Math.max(0.0D, to[0] - from[0])
+            double height = Math.max(0.0D, to[1] - from[1])
+            double depth = Math.max(0.0D, to[2] - from[2])
+            double centerY = (from[1] + to[1]) * 0.5D
+
+            int[] base
+            if (centerY > 54.0D) {
+                base = [139, 151, 153] as int[]
+            } else if (centerY > 34.0D) {
+                base = [105, 117, 121] as int[]
+            } else if (centerY > 20.0D) {
+                base = [126, 137, 139] as int[]
+            } else {
+                base = [150, 155, 151] as int[]
+            }
+            if (Math.min(width, Math.min(height, depth)) <= 1.05D) {
+                base = [88, 98, 101] as int[]
+            } else if (Math.max(width, Math.max(height, depth)) >= 12.0D) {
+                base = [117, 129, 133] as int[]
+            }
+
+            double u = (double) uv[0]
+            double v = (double) uv[1]
+            // Standard six-face box UV net used by CubeListBuilder.
+            double[][] faces = [
+                    [u + depth, v, width, depth],
+                    [u + depth + width, v, width, depth],
+                    [u, v + depth, depth, height],
+                    [u + depth, v + depth, width, height],
+                    [u + depth + width, v + depth, depth, height],
+                    [u + 2.0D * depth + width, v + depth, width, height]
+            ] as double[][]
+            boolean hazard = (cube.uuid.hashCode() % 13 == 0) || (cube.uuid.hashCode() % 19 == 0)
+
+            faces.eachWithIndex { face, faceIndex ->
+                int x0 = (int) Math.round(face[0])
+                int y0 = (int) Math.round(face[1])
+                int x1 = (int) Math.round(face[0] + face[2])
+                int y1 = (int) Math.round(face[1] + face[3])
+                if (x0 < 0 || y0 < 0 || x1 > atlasWidth || y1 > atlasHeight) {
+                    throw new GradleException("UV rectangle outside atlas for " + cube.uuid)
+                }
+                drawFace(x0, y0, x1, y1, base, faceIndex, cube.uuid, hazard)
+            }
+        }
+
+        File outputDir = file("${buildDir}/resources/main/assets/trp/textures/entity")
+        outputDir.mkdirs()
+        File metalOutput = new File(outputDir, "tripod_v140.png")
+        if (!ImageIO.write(atlas, "png", metalOutput)) {
+            throw new GradleException("Could not encode generated tripod texture")
+        }
+
+        // Soft amber/orange halo in the exact 4x4 UV region of the optic face.
+        def glow = new BufferedImage(atlasWidth, atlasHeight, BufferedImage.TYPE_INT_ARGB)
+        int[][] glowPixels = [
+                [argb(255, 130, 38, 28), argb(255, 151, 47, 65), argb(255, 151, 47, 65), argb(255, 130, 38, 28)],
+                [argb(255, 151, 47, 65), argb(255, 176, 66, 135), argb(255, 206, 113, 195), argb(255, 151, 47, 65)],
+                [argb(255, 151, 47, 65), argb(255, 206, 113, 195), argb(255, 244, 205, 245), argb(255, 151, 47, 65)],
+                [argb(255, 130, 38, 28), argb(255, 151, 47, 65), argb(255, 151, 47, 65), argb(255, 130, 38, 28)]
+        ] as int[][]
+        // The front (+Z) lens face of UUID d37d... occupies UV [215,63] through [219,67].
+        for (int y = 0; y < 4; y++) {
+            for (int x = 0; x < 4; x++) {
+                glow.setRGB(215 + x, 63 + y, glowPixels[y][x])
+            }
+        }
+        File glowOutput = new File(outputDir, "tripod_glow.png")
+        if (!ImageIO.write(glow, "png", glowOutput)) {
+            throw new GradleException("Could not encode generated optic glow texture")
+        }
+
+        logger.lifecycle("Generated TRP texture atlas: ${metalOutput.length()} bytes")
+        logger.lifecycle("Generated TRP optic halo texture: ${glowOutput.length()} bytes")
+    }
+}
