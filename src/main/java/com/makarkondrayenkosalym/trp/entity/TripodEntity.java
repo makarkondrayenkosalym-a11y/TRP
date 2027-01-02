@@ -516,7 +516,6 @@ public final class TripodEntity extends PathfinderMob {
         }
 
         @Override
-        @Override
         public void tick() {
             if (this.target == null) {
                 this.tripod.pursuitMoving = false;
