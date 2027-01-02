@@ -165,7 +165,7 @@ public final class TripodEntity extends PathfinderMob {
         }
 
         // The visual legs extend well beyond the compact navigation body.
-        double radius = 24.0D;
+        double radius = 18.0D;
         localX = localX / length * radius;
         localZ = localZ / length * radius;
 
