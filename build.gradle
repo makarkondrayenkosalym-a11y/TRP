@@ -84,23 +84,4 @@ jar {
 
 jar.finalizedBy('reobfJar')
 
-tasks.named('processResources').configure {
-    def encodedTextures = [
-            'texture_source/tripod_v130.png.b64' : 'assets/trp/textures/entity/tripod_v130.png',
-            'texture_source/tripod_glow.png.b64' : 'assets/trp/textures/entity/tripod_glow.png'
-    ]
-    inputs.files(encodedTextures.keySet().collect { file(it) })
-    doLast {
-        encodedTextures.each { sourcePath, outputPath ->
-            def source = file(sourcePath)
-            if (!source.exists()) {
-                throw new GradleException("Missing encoded texture: " + sourcePath)
-            }
-            def output = file("${buildDir}/resources/main/" + outputPath)
-            output.parentFile.mkdirs()
-            output.bytes = java.util.Base64.getDecoder().decode(
-                    source.getText('UTF-8').replaceAll('\\s', '')
-            )
-        }
-    }
-}
+apply from: 'texture_source/generate_textures.gradle'
