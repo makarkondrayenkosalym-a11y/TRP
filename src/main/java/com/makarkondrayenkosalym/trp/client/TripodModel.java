@@ -276,19 +276,25 @@ public final class TripodModel extends EntityModel<TripodEntity> {
             float averageLift = (a.lift() + b.lift() + c.lift()) / 3.0F;
             float averageImpact = (a.impact() + b.impact() + c.impact()) / 3.0F;
             float sway = (float) Math.sin(phase * 0.5F);
+            float lateralImpact = a.impact() - b.impact();
+            float foreImpact = c.impact() - (a.impact() + b.impact()) * 0.5F;
 
-            // The body rises to clear a swinging leg, then visibly settles on contact.
-            body.y -= averageLift * 0.18F * weight;
-            body.y += averageImpact * 0.12F * weight;
-            body.zRot += sway * 0.024F * weight;
-            body.xRot += averageImpact * 0.026F * weight;
-            head.zRot -= sway * 0.020F * weight;
-            head.xRot += (float) Math.sin(phase + 0.45F) * 0.014F * weight;
+            // The chassis clears the moving leg, then visibly compresses and rocks
+            // when the next foot takes the enormous machine's weight.
+            body.y -= averageLift * 0.24F * weight;
+            body.y += averageImpact * 0.78F * weight;
+            body.zRot += sway * 0.032F * weight + lateralImpact * 0.050F * weight;
+            body.xRot += foreImpact * 0.044F * weight;
+            head.zRot -= sway * 0.026F * weight;
+            head.xRot += (float) Math.sin(phase + 0.45F) * 0.018F * weight;
         }
 
-        // Keep the optic/head noticeably attentive without twisting the whole chassis.
-        head.xRot += headPitch * ((float) Math.PI / 180.0F) * 0.42F;
-        head.yRot += netHeadYaw * ((float) Math.PI / 180.0F) * 0.42F;
+        // The optic has its own synchronized aim, independent of the walking chassis.
+        // This makes it possible to spot a player without first rotating the entire walker.
+        head.xRot += entity.getOpticPitch() * ((float) Math.PI / 180.0F);
+        head.yRot += entity.getOpticYaw() * ((float) Math.PI / 180.0F);
+        head.xRot += headPitch * ((float) Math.PI / 180.0F) * 0.08F;
+        head.yRot += netHeadYaw * ((float) Math.PI / 180.0F) * 0.08F;
     }
 
     private static Step stepAt(float phase) {
@@ -299,7 +305,7 @@ public final class TripodModel extends EntityModel<TripodEntity> {
         float cycle = wrapped / TWO_PI;
 
         // A broad, visible stride: long planted phase, then a clearly lifted swing.
-        float hipAmplitude = 0.34F;
+        float hipAmplitude = 0.39F;
         float hip;
         float knee;
         float lift = 0.0F;
@@ -314,7 +320,7 @@ public final class TripodModel extends EntityModel<TripodEntity> {
             float eased = t * t * (3.0F - 2.0F * t);
             hip = -hipAmplitude + 2.0F * hipAmplitude * eased;
             lift = (float) Math.sin(Math.PI * t);
-            knee = 0.78F * lift;
+            knee = 0.88F * lift;
             // A short impulse only as the foot reaches the ground, not at lift-off.
             impact = (float) Math.pow(t, 12.0F);
         }
