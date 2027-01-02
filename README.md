@@ -6,9 +6,11 @@ Standalone Forge 1.20.1 mod featuring a cinematic three-legged walker.
 - Renders at approximately 55 blocks tall.
 - Has a compact ground-navigation body so the visual scale does not trap pathfinding.
 - Uses three separate multipart hitboxes, one following each leg.
-- Tracks visible non-creative players from the elevated optic and remembers a target briefly behind cover.
+- Tracks visible survival players from the elevated optic and remembers a target briefly behind cover.
+- The optic now turns independently from the chassis and slowly scans the horizon while idle.
 - Uses a synchronized three-phase gait with three principal animated joints per leg.
-- Adds a visible weight-settle on landing, terrain dust, surface debris, smoke, and a heavy footfall sound.
+- Adds stronger body compression, lateral weight transfer and counter-sway at footfall.
+- Adds terrain dust, surface debris, smoke, and a heavy footfall sound.
 - Adds local camera shake that becomes weaker with distance from each landing.
 - Generates a brighter weathered steel UV atlas from the original mesh at build time.
 - Uses a layered amber optic halo and bright lens core.
