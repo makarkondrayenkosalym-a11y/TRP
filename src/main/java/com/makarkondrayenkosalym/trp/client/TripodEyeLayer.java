@@ -11,10 +11,12 @@ import net.minecraft.client.renderer.entity.layers.RenderLayer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 
-/** Full-bright amber optic overlay, kept separate so the lamp reads clearly in daylight and at night. */
+/** Layered amber optic: a soft outer halo and a much brighter central lens. */
 public final class TripodEyeLayer extends RenderLayer<TripodEntity, TripodModel> {
     private static final ResourceLocation EYES =
             new ResourceLocation(TRP.MOD_ID, "textures/entity/tripod_eyes.png");
+    private static final ResourceLocation GLOW =
+            new ResourceLocation(TRP.MOD_ID, "textures/entity/tripod_glow.png");
 
     public TripodEyeLayer(RenderLayerParent<TripodEntity, TripodModel> parent) {
         super(parent);
@@ -24,7 +26,11 @@ public final class TripodEyeLayer extends RenderLayer<TripodEntity, TripodModel>
     public void render(PoseStack poseStack, MultiBufferSource buffer, int packedLight,
                        TripodEntity entity, float limbSwing, float limbSwingAmount,
                        float partialTick, float ageInTicks, float netHeadYaw, float headPitch) {
-        VertexConsumer consumer = buffer.getBuffer(RenderType.eyes(EYES));
-        getParentModel().renderEye(poseStack, consumer, 0x00F000F0, OverlayTexture.NO_OVERLAY);
+        int fullBright = 0x00F000F0;
+        VertexConsumer halo = buffer.getBuffer(RenderType.eyes(GLOW));
+        getParentModel().renderEyeGlow(poseStack, halo, fullBright, OverlayTexture.NO_OVERLAY);
+
+        VertexConsumer core = buffer.getBuffer(RenderType.eyes(EYES));
+        getParentModel().renderEye(poseStack, core, fullBright, OverlayTexture.NO_OVERLAY);
     }
 }
