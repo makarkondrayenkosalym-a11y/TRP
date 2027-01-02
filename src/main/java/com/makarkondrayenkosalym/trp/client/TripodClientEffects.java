@@ -73,7 +73,7 @@ public final class TripodClientEffects {
 
             double distance = Math.sqrt(minecraft.player.distanceToSqr(foot.x, foot.y, foot.z));
             float proximity = 1.0F - Mth.clamp((float) distance / 96.0F, 0.0F, 1.0F);
-            float pulse = 3.0F * proximity * proximity;
+            float pulse = 4.2F * (float) Math.pow(proximity, 1.65D);
             cameraShake = Math.max(cameraShake, pulse);
         }
 
@@ -121,20 +121,21 @@ public final class TripodClientEffects {
         }
 
         double y = surfaceY + 0.06D;
-        for (int i = 0; i < 16; i++) {
+        // A broad low dust ring makes the foot feel large even when viewed from above.
+        for (int i = 0; i < 26; i++) {
             double angle = Math.random() * Math.PI * 2.0D;
-            double radius = 0.55D + Math.random() * 1.75D;
+            double radius = 0.85D + Math.random() * 2.65D;
             double x = foot.x + Math.cos(angle) * radius;
             double z = foot.z + Math.sin(angle) * radius;
-            double speed = 0.08D + Math.random() * 0.16D;
-            level.addParticle(ParticleTypes.CLOUD, x, y + Math.random() * 0.28D, z,
-                    Math.cos(angle) * speed, 0.035D + Math.random() * 0.10D,
+            double speed = 0.10D + Math.random() * 0.22D;
+            level.addParticle(ParticleTypes.CLOUD, x, y + Math.random() * 0.38D, z,
+                    Math.cos(angle) * speed, 0.04D + Math.random() * 0.13D,
                     Math.sin(angle) * speed);
         }
 
         if (!ground.isAir() && ground.getFluidState().isEmpty()) {
             BlockParticleOption debris = new BlockParticleOption(ParticleTypes.BLOCK, ground);
-            for (int i = 0; i < 9; i++) {
+            for (int i = 0; i < 15; i++) {
                 double angle = Math.random() * Math.PI * 2.0D;
                 double speed = 0.12D + Math.random() * 0.20D;
                 level.addParticle(debris,
@@ -145,7 +146,7 @@ public final class TripodClientEffects {
             }
         }
 
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 6; i++) {
             level.addParticle(ParticleTypes.SMOKE,
                     foot.x + (Math.random() - 0.5D) * 1.2D, y + 0.12D,
                     foot.z + (Math.random() - 0.5D) * 1.2D,
@@ -153,7 +154,8 @@ public final class TripodClientEffects {
                     (Math.random() - 0.5D) * 0.035D);
         }
 
+        // Keep the impact short and deep rather than a metallic clang.
         level.playLocalSound(foot.x, y, foot.z, SoundEvents.ANVIL_LAND, SoundSource.BLOCKS,
-                0.62F, 0.52F + (float) Math.random() * 0.08F, false);
+                0.78F, 0.42F + (float) Math.random() * 0.06F, false);
     }
 }
