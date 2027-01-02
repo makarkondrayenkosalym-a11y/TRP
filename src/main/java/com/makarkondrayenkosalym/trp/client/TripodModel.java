@@ -315,14 +315,16 @@ public final class TripodModel extends EntityModel<TripodEntity> {
             float t = cycle / STANCE;
             hip = hipAmplitude - 2.0F * hipAmplitude * t;
             knee = 0.025F;
+            // The touchdown impulse begins exactly at the stance transition and
+            // decays quickly, so the body compresses after the foot meets the ground.
+            impact = (float) Math.exp(-t * 15.0F);
         } else {
             float t = (cycle - STANCE) / (1.0F - STANCE);
             float eased = t * t * (3.0F - 2.0F * t);
             hip = -hipAmplitude + 2.0F * hipAmplitude * eased;
             lift = (float) Math.sin(Math.PI * t);
             knee = 0.88F * lift;
-            // A short impulse only as the foot reaches the ground, not at lift-off.
-            impact = (float) Math.pow(t, 12.0F);
+            impact = 0.0F;
         }
 
         float ankle = -hip * 0.48F - knee * 0.72F;
