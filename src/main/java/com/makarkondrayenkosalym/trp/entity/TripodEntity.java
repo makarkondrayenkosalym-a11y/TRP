@@ -2,6 +2,7 @@ package com.makarkondrayenkosalym.trp.entity;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -20,12 +21,11 @@ import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.entity.PartEntity;
 
@@ -72,11 +72,13 @@ public final class TripodEntity extends PathfinderMob {
     private final LegHitbox[] legHitboxes;
     private final PartEntity<?>[] multipartParts;
     private boolean opticTrackingTarget;
+    private boolean pursuitMoving;
+    private int obstacleBreakCooldown;
 
     public TripodEntity(EntityType<? extends PathfinderMob> entityType, Level level) {
         super(entityType, level);
         this.setPersistenceRequired();
-        this.setMaxUpStep(1.0F);
+        this.setMaxUpStep(2.0F);
 
         this.legHitboxes = new LegHitbox[]{
                 new LegHitbox(this, "leg_a", 3.4F, 45.0F),
@@ -90,8 +92,8 @@ public final class TripodEntity extends PathfinderMob {
     public static AttributeSupplier.Builder createAttributes() {
         return Mob.createMobAttributes()
                 .add(Attributes.MAX_HEALTH, 200.0D)
-                .add(Attributes.MOVEMENT_SPEED, 0.32D)
-                .add(Attributes.FOLLOW_RANGE, 128.0D)
+                .add(Attributes.MOVEMENT_SPEED, 0.38D)
+                .add(Attributes.FOLLOW_RANGE, 256.0D)
                 .add(Attributes.KNOCKBACK_RESISTANCE, 1.0D);
     }
 
@@ -133,7 +135,10 @@ public final class TripodEntity extends PathfinderMob {
                 updateFootGroundOffsets();
             }
 
-            boolean moving = !this.getNavigation().isDone()
+            // Keep the cinematic gait running while the pursuit controller is actively
+            // pushing through a blocked route, even before physical velocity builds up.
+            boolean moving = this.pursuitMoving
+                    || !this.getNavigation().isDone()
                     || this.getDeltaMovement().horizontalDistanceSqr() > 0.0004D;
             float amount = this.entityData.get(WALK_AMOUNT);
             amount = Mth.approach(amount, moving ? 1.0F : 0.0F, moving ? 0.22F : 0.14F);
@@ -351,24 +356,117 @@ public final class TripodEntity extends PathfinderMob {
         }
     }
 
+    /**
+     * Clear a narrow, three-block-high corridor in front of the chassis.
+     * The walker can push through forests, ordinary stone/wood walls and terrain
+     * instead of remaining permanently blocked when ground pathfinding fails.
+     * Unbreakable blocks, fluids and block-entity containers are preserved.
+     */
+    private void clearObstaclesAhead(Vec3 destination) {
+        if (this.level().isClientSide || this.obstacleBreakCooldown-- > 0) {
+            return;
+        }
+        this.obstacleBreakCooldown = 2;
+
+        Vec3 direction = destination.subtract(this.position());
+        double horizontalLength = Math.sqrt(direction.x * direction.x + direction.z * direction.z);
+        if (horizontalLength < 0.01D) {
+            return;
+        }
+
+        double forwardX = direction.x / horizontalLength;
+        double forwardZ = direction.z / horizontalLength;
+        double sideX = -forwardZ;
+        double sideZ = forwardX;
+        int baseY = Mth.floor(this.getY() + 0.05D);
+        int broken = 0;
+
+        // Start close to the nose and progressively clear the lane ahead.
+        double[] forwardSteps = {0.95D, 1.65D, 2.35D};
+        double[] sideSteps = {0.0D, -0.55D, 0.55D};
+        for (double forward : forwardSteps) {
+            for (double side : sideSteps) {
+                int blockX = Mth.floor(this.getX() + forwardX * forward + sideX * side);
+                int blockZ = Mth.floor(this.getZ() + forwardZ * forward + sideZ * side);
+
+                for (int y = 0; y < 3; y++) {
+                    BlockPos pos = new BlockPos(blockX, baseY + y, blockZ);
+                    if (!this.level().hasChunkAt(pos)) {
+                        continue;
+                    }
+
+                    BlockState state = this.level().getBlockState(pos);
+                    if (!canBreakThrough(state, pos)) {
+                        continue;
+                    }
+
+                    // Use the vanilla block-break world event, but do not spawn drops:
+                    // a giant walker should not fill the ground with thousands of items.
+                    this.level().levelEvent(2001, pos, Block.getId(state));
+                    if (this.level().destroyBlock(pos, false, this) && ++broken >= 3) {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    private boolean canBreakThrough(BlockState state, BlockPos pos) {
+        if (state.isAir() || !state.getFluidState().isEmpty() || state.hasBlockEntity()) {
+            return false;
+        }
+
+        float hardness = state.getDestroySpeed(this.level(), pos);
+        return hardness >= 0.0F && hardness <= 12.0F;
+    }
+
+    /**
+     * The optic can see through foliage and tree trunks, but not through solid
+     * terrain or buildings. Sampling is bounded to already-loaded chunks.
+     */
     private boolean canSeeFromOptic(Player player) {
         Vec3 origin = new Vec3(this.getX(), this.getY() + OPTIC_HEIGHT, this.getZ());
         Vec3 target = player.getEyePosition();
-        BlockHitResult hit = this.level().clip(new ClipContext(
-                origin, target, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, this
-        ));
-        return hit.getType() == HitResult.Type.MISS;
+        Vec3 ray = target.subtract(origin);
+        double length = ray.length();
+        int samples = Math.max(1, (int) Math.ceil(length * 1.75D));
+
+        for (int sample = 1; sample < samples; sample++) {
+            double progress = (double) sample / samples;
+            BlockPos pos = BlockPos.containing(
+                    origin.x + ray.x * progress,
+                    origin.y + ray.y * progress,
+                    origin.z + ray.z * progress
+            );
+            if (!this.level().hasChunkAt(pos)) {
+                return false;
+            }
+
+            BlockState state = this.level().getBlockState(pos);
+            if (state.isAir()
+                    || state.is(BlockTags.LEAVES)
+                    || state.is(BlockTags.LOGS)
+                    || state.canBeReplaced()
+                    || state.getCollisionShape(this.level(), pos).isEmpty()) {
+                continue;
+            }
+
+            return false;
+        }
+
+        return true;
     }
 
     private static final class FollowVisiblePlayerGoal extends Goal {
-        private static final double SEARCH_RANGE = 128.0D;
+        private static final double SEARCH_RANGE = 256.0D;
         private static final double STOP_DISTANCE = 5.5D;
-        private static final int MEMORY_TICKS = 240;
+        private static final int MEMORY_TICKS = 1200;
 
         private final TripodEntity tripod;
         private Player target;
         private int repathTicks;
         private int lostSightTicks;
+        private int scanCooldown;
 
         private FollowVisiblePlayerGoal(TripodEntity tripod) {
             this.tripod = tripod;
@@ -377,9 +475,10 @@ public final class TripodEntity extends PathfinderMob {
 
         @Override
         public boolean canUse() {
-            if (this.tripod.level().isClientSide) {
+            if (this.tripod.level().isClientSide || this.scanCooldown-- > 0) {
                 return false;
             }
+            this.scanCooldown = 10;
 
             Player nearest = null;
             double nearestDistance = SEARCH_RANGE * SEARCH_RANGE;
@@ -417,8 +516,10 @@ public final class TripodEntity extends PathfinderMob {
         }
 
         @Override
+        @Override
         public void tick() {
             if (this.target == null) {
+                this.tripod.pursuitMoving = false;
                 return;
             }
 
@@ -429,31 +530,37 @@ public final class TripodEntity extends PathfinderMob {
                 this.lostSightTicks++;
             }
 
-            // Keep the chassis facing its walking direction; only the tall optic turns
-            // toward the observed player, like a camera/searchlight on a separate mount.
+            // Keep the optic locked on the last known target while the chassis
+            // follows the player's live position through forests and around cover.
             this.tripod.setOpticTarget(this.target.getEyePosition());
+
+            double distance = this.tripod.distanceToSqr(this.target);
+            boolean needsMove = distance > STOP_DISTANCE * STOP_DISTANCE;
+            this.tripod.pursuitMoving = needsMove;
+
+            if (!needsMove) {
+                this.tripod.getNavigation().stop();
+                return;
+            }
+
+            // Clear vegetation and ordinary obstacles in the actual direction of pursuit.
+            this.tripod.clearObstaclesAhead(this.target.position());
 
             if (--this.repathTicks <= 0) {
                 PathNavigation navigation = this.tripod.getNavigation();
-                double distance = this.tripod.distanceToSqr(this.target);
+                boolean pathFound = navigation.moveTo(this.target, 1.15D);
 
-                if (distance > STOP_DISTANCE * STOP_DISTANCE) {
-                    boolean pathFound = navigation.moveTo(this.target, 1.0D);
-
-                    // If the small ground navigator cannot produce a path while the
-                    // giant's optic still sees the player, keep walking toward them.
-                    // Ordinary block collision still prevents walking through walls.
-                    if (!pathFound && visible) {
-                        MoveControl moveControl = this.tripod.getMoveControl();
-                        moveControl.setWantedPosition(
-                                this.target.getX(),
-                                this.tripod.getY(),
-                                this.target.getZ(),
-                                1.0D
-                        );
-                    }
-                } else {
+                if (!pathFound) {
+                    // Do not wait for line of sight: the target can be temporarily
+                    // hidden behind a hill or building while the one-minute memory runs.
                     navigation.stop();
+                    MoveControl moveControl = this.tripod.getMoveControl();
+                    moveControl.setWantedPosition(
+                            this.target.getX(),
+                            this.tripod.getY(),
+                            this.target.getZ(),
+                            1.15D
+                    );
                 }
 
                 this.repathTicks = 8;
@@ -466,6 +573,7 @@ public final class TripodEntity extends PathfinderMob {
             this.lostSightTicks = 0;
             this.repathTicks = 0;
             this.tripod.getNavigation().stop();
+            this.tripod.pursuitMoving = false;
             this.tripod.releaseOpticTarget();
         }
     }
