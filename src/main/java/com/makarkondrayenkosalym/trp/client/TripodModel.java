@@ -264,15 +264,32 @@ public final class TripodModel extends EntityModel<TripodEntity> {
         float weight = Mth.clamp(entity.getWalkAmount(), 0.0F, 1.0F);
         float phase = entity.getWalkPhase(age - entity.tickCount);
 
+        Step a = stepAt(phase);
+        Step b = stepAt(phase + TWO_PI / 3.0F);
+        Step c = stepAt(phase + TWO_PI * 2.0F / 3.0F);
+
+        float groundA = entity.getFootGroundOffset(0);
+        float groundB = entity.getFootGroundOffset(1);
+        float groundC = entity.getFootGroundOffset(2);
+
+        // Each leg adapts its knee and ankle to the height sampled beneath its foot.
+        // This remains active while standing still, so the rig settles onto uneven terrain.
+        animateLeg(legA, a, weight, groundA);
+        animateLeg(legB, b, weight, groundB);
+        animateLeg(legC, c, weight, groundC);
+
+        // Fit a gentle support plane through the three foot samples. The chassis leans
+        // into the slope while the head counter-rotates to keep the optic visually steady.
+        float slopeX = (groundB - groundA) / 34.0F;
+        float slopeZ = ((groundA + groundB) * 0.5F - groundC) / 24.0F;
+        float terrainRoll = Mth.clamp((float) Math.atan(slopeX), -0.15F, 0.15F);
+        float terrainPitch = Mth.clamp((float) Math.atan(slopeZ), -0.15F, 0.15F);
+        body.zRot += terrainRoll;
+        body.xRot += terrainPitch;
+        head.zRot -= terrainRoll * 0.22F;
+        head.xRot -= terrainPitch * 0.22F;
+
         if (weight > 0.001F) {
-            Step a = stepAt(phase);
-            Step b = stepAt(phase + TWO_PI / 3.0F);
-            Step c = stepAt(phase + TWO_PI * 2.0F / 3.0F);
-
-            animateLeg(legA, a, weight);
-            animateLeg(legB, b, weight);
-            animateLeg(legC, c, weight);
-
             float averageLift = (a.lift() + b.lift() + c.lift()) / 3.0F;
             float averageImpact = (a.impact() + b.impact() + c.impact()) / 3.0F;
             float sway = (float) Math.sin(phase * 0.5F);
@@ -339,17 +356,21 @@ public final class TripodModel extends EntityModel<TripodEntity> {
         }
     }
 
-    private static void animateLeg(LegRig leg, Step step, float weight) {
+    private static void animateLeg(LegRig leg, Step step, float weight, float groundOffset) {
         float sign = leg.direction;
         ModelPart[] p = leg.chain;
 
-        // Distribute motion through every link so the joints remain one connected chain.
-        // Animate only the three principal joints. Intermediate links stay rigid
-        // under their parent instead of lagging and rotating independently.
+        // Distribute gait motion through the three principal joints.
         rotateOnAxis(p[1], leg.rotateAroundZ, step.hip() * 0.78F * sign * weight);
         rotateOnAxis(p[4], leg.rotateAroundZ,
                 (step.knee() + step.hip() * 0.10F) * 0.88F * sign * weight);
         rotateOnAxis(p[6], leg.rotateAroundZ, step.ankle() * 0.72F * sign * weight);
+
+        // Raised terrain shortens the visible leg through the knee; the ankle counter-
+        // rotates slightly so the foot does not inherit the full joint angle.
+        float terrainFlex = Mth.clamp(groundOffset * 0.055F, -0.22F, 0.22F);
+        rotateOnAxis(p[4], leg.rotateAroundZ, terrainFlex * sign);
+        rotateOnAxis(p[6], leg.rotateAroundZ, -terrainFlex * 0.58F * sign);
     }
 
     /** Draw the translucent outer halo around the optic before its bright core. */

@@ -1,5 +1,6 @@
 package com.makarkondrayenkosalym.trp.entity;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -21,6 +22,7 @@ import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -52,6 +54,13 @@ public final class TripodEntity extends PathfinderMob {
             SynchedEntityData.defineId(TripodEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> STEP_IMPACT_LEG =
             SynchedEntityData.defineId(TripodEntity.class, EntityDataSerializers.INT);
+
+    private static final EntityDataAccessor<Float> FOOT_GROUND_A =
+            SynchedEntityData.defineId(TripodEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Float> FOOT_GROUND_B =
+            SynchedEntityData.defineId(TripodEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Float> FOOT_GROUND_C =
+            SynchedEntityData.defineId(TripodEntity.class, EntityDataSerializers.FLOAT);
 
     // Centres of the three legs in the model's local ground plane, in blocks.
     private static final float[][] LEG_OFFSETS = {
@@ -95,6 +104,9 @@ public final class TripodEntity extends PathfinderMob {
         this.entityData.define(OPTIC_PITCH, 0.0F);
         this.entityData.define(STEP_IMPACT_SERIAL, 0);
         this.entityData.define(STEP_IMPACT_LEG, -1);
+        this.entityData.define(FOOT_GROUND_A, 0.0F);
+        this.entityData.define(FOOT_GROUND_B, 0.0F);
+        this.entityData.define(FOOT_GROUND_C, 0.0F);
     }
 
     @Override
@@ -117,6 +129,10 @@ public final class TripodEntity extends PathfinderMob {
         updateLegHitboxes();
 
         if (!this.level().isClientSide) {
+            if (this.tickCount % 4 == 0) {
+                updateFootGroundOffsets();
+            }
+
             boolean moving = !this.getNavigation().isDone()
                     || this.getDeltaMovement().horizontalDistanceSqr() > 0.0004D;
             float amount = this.entityData.get(WALK_AMOUNT);
@@ -203,10 +219,29 @@ public final class TripodEntity extends PathfinderMob {
     }
 
     /**
-     * Approximate ground contact point for one of the three legs.
-     * The direction follows the same local tripod layout used by its hit regions.
+     * Height of the sampled terrain directly beneath one visual foot, relative to the chassis.
+     * Positive values mean that the foot is standing on higher ground than the entity origin.
      */
+    public float getFootGroundOffset(int leg) {
+        return this.entityData.get(footGroundAccessor(leg));
+    }
+
+    /** World-space position used for impact sounds, particles, and camera-distance falloff. */
     public Vec3 getFootfallPosition(int leg) {
+        int index = Mth.clamp(leg, 0, LEG_OFFSETS.length - 1);
+        Vec3 foot = getFootPosition(index);
+        return new Vec3(foot.x, this.getY() + getFootGroundOffset(index), foot.z);
+    }
+
+    private static EntityDataAccessor<Float> footGroundAccessor(int leg) {
+        return switch (Mth.clamp(leg, 0, 2)) {
+            case 0 -> FOOT_GROUND_A;
+            case 1 -> FOOT_GROUND_B;
+            default -> FOOT_GROUND_C;
+        };
+    }
+
+    private Vec3 getFootPosition(int leg) {
         int index = Mth.clamp(leg, 0, LEG_OFFSETS.length - 1);
         double localX = LEG_OFFSETS[index][0];
         double localZ = LEG_OFFSETS[index][1];
@@ -226,6 +261,30 @@ public final class TripodEntity extends PathfinderMob {
         double worldX = localX * cos - localZ * sin;
         double worldZ = localX * sin + localZ * cos;
         return this.position().add(worldX, 0.0D, worldZ);
+    }
+
+    /**
+     * Sample each foot's terrain column on the server and synchronize a damped
+     * height offset. Unloaded neighbouring chunks are deliberately not forced.
+     */
+    private void updateFootGroundOffsets() {
+        for (int leg = 0; leg < LEG_OFFSETS.length; leg++) {
+            Vec3 foot = getFootPosition(leg);
+            BlockPos samplePos = BlockPos.containing(foot.x, this.getY(), foot.z);
+            if (!this.level().hasChunkAt(samplePos)) {
+                continue;
+            }
+
+            int surfaceY = this.level().getHeight(
+                    Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, samplePos.getX(), samplePos.getZ());
+            float target = Mth.clamp((float) (surfaceY - this.getY()), -6.0F, 6.0F);
+            EntityDataAccessor<Float> accessor = footGroundAccessor(leg);
+            float current = this.entityData.get(accessor);
+            float smoothed = Mth.lerp(0.24F, current, target);
+            if (Math.abs(smoothed - current) > 0.01F) {
+                this.entityData.set(accessor, smoothed);
+            }
+        }
     }
 
     private static int detectFootfall(float previous, float current) {

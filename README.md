@@ -1,5 +1,7 @@
 # TRP
 
+Version 1.6.0
+
 Standalone Forge 1.20.1 mod featuring a cinematic three-legged walker.
 
 - Uses the supplied Blockbench geometry and connected bone hierarchy.
@@ -11,6 +13,10 @@ Standalone Forge 1.20.1 mod featuring a cinematic three-legged walker.
 - Uses a synchronized three-phase gait with three principal animated joints per leg.
 - Adds stronger body compression, lateral weight transfer and counter-sway exactly at the stance transition when a foot touches down.
 - Adds terrain dust, surface debris, smoke, and a heavy footfall sound.
+- Samples terrain height below all three visual feet on the server and synchronizes smoothed support offsets without forcing unloaded chunks to load.
+- Adapts each knee and ankle to its foot's local ground height, including while standing still.
+- Tilts the chassis to the support plane calculated from the three sampled foot positions, with subtle counter-rotation in the optic assembly.
+- Uses each synchronized foot height for impact positioning and distance-based camera shake.
 - Adds local camera shake that becomes weaker with distance from each landing.
 - Generates a brighter weathered steel UV atlas from the original mesh at build time.
 - Uses a layered amber optic halo and bright lens core.
