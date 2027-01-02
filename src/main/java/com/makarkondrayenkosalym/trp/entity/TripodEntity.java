@@ -44,6 +44,10 @@ public final class TripodEntity extends PathfinderMob {
             SynchedEntityData.defineId(TripodEntity.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Float> WALK_AMOUNT =
             SynchedEntityData.defineId(TripodEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Float> OPTIC_YAW =
+            SynchedEntityData.defineId(TripodEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Float> OPTIC_PITCH =
+            SynchedEntityData.defineId(TripodEntity.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Integer> STEP_IMPACT_SERIAL =
             SynchedEntityData.defineId(TripodEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> STEP_IMPACT_LEG =
@@ -58,6 +62,7 @@ public final class TripodEntity extends PathfinderMob {
 
     private final LegHitbox[] legHitboxes;
     private final PartEntity<?>[] multipartParts;
+    private boolean opticTrackingTarget;
 
     public TripodEntity(EntityType<? extends PathfinderMob> entityType, Level level) {
         super(entityType, level);
@@ -86,6 +91,8 @@ public final class TripodEntity extends PathfinderMob {
         super.defineSynchedData();
         this.entityData.define(WALK_PHASE, 0.0F);
         this.entityData.define(WALK_AMOUNT, 0.0F);
+        this.entityData.define(OPTIC_YAW, 0.0F);
+        this.entityData.define(OPTIC_PITCH, 0.0F);
         this.entityData.define(STEP_IMPACT_SERIAL, 0);
         this.entityData.define(STEP_IMPACT_LEG, -1);
     }
@@ -131,6 +138,17 @@ public final class TripodEntity extends PathfinderMob {
                 }
                 this.entityData.set(WALK_PHASE, phase);
             }
+
+            // When no player is being tracked, the optic slowly searches the horizon.
+            if (!this.opticTrackingTarget) {
+                float idleYaw = Mth.sin(this.tickCount * 0.014F) * 21.0F
+                        + Mth.sin(this.tickCount * 0.006F + 1.7F) * 5.0F;
+                float idlePitch = Mth.sin(this.tickCount * 0.009F + 0.8F) * 3.2F;
+                this.entityData.set(OPTIC_YAW,
+                        Mth.approachDegrees(this.entityData.get(OPTIC_YAW), idleYaw, 1.1F));
+                this.entityData.set(OPTIC_PITCH,
+                        Mth.approach(this.entityData.get(OPTIC_PITCH), idlePitch, 0.45F));
+            }
         }
     }
 
@@ -141,6 +159,39 @@ public final class TripodEntity extends PathfinderMob {
     public float getWalkPhase(float partialTick) {
         float phase = this.entityData.get(WALK_PHASE);
         return phase + 0.19F * Mth.clamp(partialTick, 0.0F, 1.0F) * getWalkAmount();
+    }
+
+    public float getOpticYaw() {
+        return this.entityData.get(OPTIC_YAW);
+    }
+
+    public float getOpticPitch() {
+        return this.entityData.get(OPTIC_PITCH);
+    }
+
+    /** Smoothly aim only the optic assembly at a point in world space. */
+    private void setOpticTarget(Vec3 target) {
+        if (this.level().isClientSide) {
+            return;
+        }
+
+        this.opticTrackingTarget = true;
+        Vec3 origin = new Vec3(this.getX(), this.getY() + OPTIC_HEIGHT, this.getZ());
+        Vec3 direction = target.subtract(origin);
+        double horizontal = Math.sqrt(direction.x * direction.x + direction.z * direction.z);
+        float worldYaw = (float) Math.toDegrees(Math.atan2(direction.z, direction.x)) - 90.0F;
+        float relativeYaw = Mth.clamp(Mth.wrapDegrees(worldYaw - this.getYRot()), -62.0F, 62.0F);
+        float pitch = Mth.clamp((float) -Math.toDegrees(Math.atan2(direction.y, horizontal)),
+                -25.0F, 32.0F);
+
+        this.entityData.set(OPTIC_YAW,
+                Mth.approachDegrees(this.entityData.get(OPTIC_YAW), relativeYaw, 4.5F));
+        this.entityData.set(OPTIC_PITCH,
+                Mth.approach(this.entityData.get(OPTIC_PITCH), pitch, 3.2F));
+    }
+
+    private void releaseOpticTarget() {
+        this.opticTrackingTarget = false;
     }
 
     public int getStepImpactSerial() {
@@ -319,7 +370,9 @@ public final class TripodEntity extends PathfinderMob {
                 this.lostSightTicks++;
             }
 
-            this.tripod.getLookControl().setLookAt(this.target, 8.0F, 30.0F);
+            // Keep the chassis facing its walking direction; only the tall optic turns
+            // toward the observed player, like a camera/searchlight on a separate mount.
+            this.tripod.setOpticTarget(this.target.getEyePosition());
 
             if (--this.repathTicks <= 0) {
                 PathNavigation navigation = this.tripod.getNavigation();
@@ -354,6 +407,7 @@ public final class TripodEntity extends PathfinderMob {
             this.lostSightTicks = 0;
             this.repathTicks = 0;
             this.tripod.getNavigation().stop();
+            this.tripod.releaseOpticTarget();
         }
     }
 
