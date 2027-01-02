@@ -99,7 +99,7 @@ tasks.named('processResources').configure {
             def output = file("${buildDir}/resources/main/" + outputPath)
             output.parentFile.mkdirs()
             output.bytes = java.util.Base64.getDecoder().decode(
-                    source.getText('UTF-8').replaceAll('\\\\s', '')
+                    source.getText('UTF-8').replaceAll('\\s', '')
             )
         }
     }
