@@ -44,6 +44,10 @@ public final class TripodEntity extends PathfinderMob {
             SynchedEntityData.defineId(TripodEntity.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Float> WALK_AMOUNT =
             SynchedEntityData.defineId(TripodEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Integer> STEP_IMPACT_SERIAL =
+            SynchedEntityData.defineId(TripodEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> STEP_IMPACT_LEG =
+            SynchedEntityData.defineId(TripodEntity.class, EntityDataSerializers.INT);
 
     // Centres of the three legs in the model's local ground plane, in blocks.
     private static final float[][] LEG_OFFSETS = {
@@ -82,6 +86,8 @@ public final class TripodEntity extends PathfinderMob {
         super.defineSynchedData();
         this.entityData.define(WALK_PHASE, 0.0F);
         this.entityData.define(WALK_AMOUNT, 0.0F);
+        this.entityData.define(STEP_IMPACT_SERIAL, 0);
+        this.entityData.define(STEP_IMPACT_LEG, -1);
     }
 
     @Override
@@ -111,9 +117,17 @@ public final class TripodEntity extends PathfinderMob {
             this.entityData.set(WALK_AMOUNT, amount);
 
             if (moving) {
-                float phase = this.entityData.get(WALK_PHASE) + 0.19F;
+                float previousPhase = this.entityData.get(WALK_PHASE);
+                float phase = previousPhase + 0.19F;
                 if (phase >= TWO_PI) {
                     phase -= TWO_PI;
+                }
+
+                int landedLeg = detectFootfall(previousPhase, phase);
+                if (landedLeg >= 0) {
+                    this.entityData.set(STEP_IMPACT_LEG, landedLeg);
+                    this.entityData.set(STEP_IMPACT_SERIAL,
+                            this.entityData.get(STEP_IMPACT_SERIAL) + 1);
                 }
                 this.entityData.set(WALK_PHASE, phase);
             }
@@ -127,6 +141,62 @@ public final class TripodEntity extends PathfinderMob {
     public float getWalkPhase(float partialTick) {
         float phase = this.entityData.get(WALK_PHASE);
         return phase + 0.19F * Mth.clamp(partialTick, 0.0F, 1.0F) * getWalkAmount();
+    }
+
+    public int getStepImpactSerial() {
+        return this.entityData.get(STEP_IMPACT_SERIAL);
+    }
+
+    public int getStepImpactLeg() {
+        return this.entityData.get(STEP_IMPACT_LEG);
+    }
+
+    /**
+     * Approximate ground contact point for one of the three legs.
+     * The direction follows the same local tripod layout used by its hit regions.
+     */
+    public Vec3 getFootfallPosition(int leg) {
+        int index = Mth.clamp(leg, 0, LEG_OFFSETS.length - 1);
+        double localX = LEG_OFFSETS[index][0];
+        double localZ = LEG_OFFSETS[index][1];
+        double length = Math.sqrt(localX * localX + localZ * localZ);
+        if (length < 0.001D) {
+            length = 1.0D;
+        }
+
+        // The visual legs extend well beyond the compact navigation body.
+        double radius = 24.0D;
+        localX = localX / length * radius;
+        localZ = localZ / length * radius;
+
+        double yaw = Math.toRadians(-this.getYRot());
+        double cos = Math.cos(yaw);
+        double sin = Math.sin(yaw);
+        double worldX = localX * cos - localZ * sin;
+        double worldZ = localX * sin + localZ * cos;
+        return this.position().add(worldX, 0.0D, worldZ);
+    }
+
+    private static int detectFootfall(float previous, float current) {
+        // Leg C lands at 120°, leg B at 240°, and leg A at the phase wrap.
+        if (crossedPhase(previous, current, TWO_PI / 3.0F)) {
+            return 2;
+        }
+        if (crossedPhase(previous, current, TWO_PI * 2.0F / 3.0F)) {
+            return 1;
+        }
+        if (crossedPhase(previous, current, 0.0F)) {
+            return 0;
+        }
+        return -1;
+    }
+
+    private static boolean crossedPhase(float previous, float current, float marker) {
+        if (previous <= current) {
+            return marker > previous && marker <= current;
+        }
+        // The phase wrapped through zero.
+        return marker > previous || marker <= current;
     }
 
     @Override
@@ -204,7 +274,7 @@ public final class TripodEntity extends PathfinderMob {
             Player nearest = null;
             double nearestDistance = SEARCH_RANGE * SEARCH_RANGE;
             for (Player player : this.tripod.level().players()) {
-                if (!player.isAlive() || player.isSpectator()) {
+                if (!player.isAlive() || player.isSpectator() || player.isCreative()) {
                     continue;
                 }
 
@@ -224,6 +294,7 @@ public final class TripodEntity extends PathfinderMob {
             return this.target != null
                     && this.target.isAlive()
                     && !this.target.isSpectator()
+                    && !this.target.isCreative()
                     && !this.target.isRemoved()
                     && this.tripod.distanceToSqr(this.target) <= SEARCH_RANGE * SEARCH_RANGE
                     && this.lostSightTicks < MEMORY_TICKS;
