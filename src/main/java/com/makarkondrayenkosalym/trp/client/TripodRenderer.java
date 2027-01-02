@@ -9,7 +9,7 @@ import net.minecraft.resources.ResourceLocation;
 
 public final class TripodRenderer extends MobRenderer<TripodEntity, TripodModel> {
     private static final ResourceLocation TEXTURE =
-            new ResourceLocation(TRP.MOD_ID, "textures/entity/tripod.png");
+            new ResourceLocation(TRP.MOD_ID, "textures/entity/tripod_v130.png");
 
     // 63.8 model units / 16 units per block * 13.75 ≈ 55 blocks tall.
     private static final float MODEL_SCALE = 13.75F;
