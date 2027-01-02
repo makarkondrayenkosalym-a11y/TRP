@@ -10,7 +10,8 @@ Standalone Forge 1.20.1 mod featuring a cinematic three-legged walker.
 - Uses a synchronized three-phase gait with three principal animated joints per leg.
 - Adds a visible weight-settle on landing, terrain dust, surface debris, smoke, and a heavy footfall sound.
 - Adds local camera shake that becomes weaker with distance from each landing.
-- Uses a brighter weathered steel texture and a layered amber optic halo/core.
+- Generates a brighter weathered steel UV atlas from the original mesh at build time.
+- Uses a layered amber optic halo and bright lens core.
 - No attacks or unrelated gameplay systems. A focused eye-beam system is reserved for a later version.
 
 Minecraft 1.20.1 · Forge 47.2.0 · Java 17
