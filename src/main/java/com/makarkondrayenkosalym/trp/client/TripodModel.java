@@ -93,9 +93,9 @@ public final class TripodModel extends EntityModel<TripodEntity> {
         List<ModelPart> parts = new ArrayList<>();
         parts.add(body);
         parts.add(head);
-        parts.addAll(Arrays.asList(legA.chain));
-        parts.addAll(Arrays.asList(legB.chain));
-        parts.addAll(Arrays.asList(legC.chain));
+        parts.addAll(Arrays.asList(legA.chain[1], legA.chain[4], legA.chain[6]));
+        parts.addAll(Arrays.asList(legB.chain[1], legB.chain[4], legB.chain[6]));
+        parts.addAll(Arrays.asList(legC.chain[1], legC.chain[4], legC.chain[6]));
         animated = parts.toArray(new ModelPart[0]);
         rest = new float[animated.length][];
         for (int i = 0; i < animated.length; i++) {
@@ -274,16 +274,21 @@ public final class TripodModel extends EntityModel<TripodEntity> {
             animateLeg(legC, c, weight);
 
             float averageLift = (a.lift() + b.lift() + c.lift()) / 3.0F;
+            float averageImpact = (a.impact() + b.impact() + c.impact()) / 3.0F;
             float sway = (float) Math.sin(phase * 0.5F);
+
+            // The body rises to clear a swinging leg, then visibly settles on contact.
             body.y -= averageLift * 0.18F * weight;
-            body.zRot += sway * 0.018F * weight;
-            body.xRot += ((a.impact() + b.impact() + c.impact()) / 3.0F) * 0.014F * weight;
-            head.zRot -= sway * 0.018F * weight;
-            head.xRot += (float) Math.sin(phase + 0.45F) * 0.012F * weight;
+            body.y += averageImpact * 0.12F * weight;
+            body.zRot += sway * 0.024F * weight;
+            body.xRot += averageImpact * 0.026F * weight;
+            head.zRot -= sway * 0.020F * weight;
+            head.xRot += (float) Math.sin(phase + 0.45F) * 0.014F * weight;
         }
 
-        head.xRot += headPitch * ((float) Math.PI / 180.0F) * 0.28F;
-        head.yRot += netHeadYaw * ((float) Math.PI / 180.0F) * 0.28F;
+        // Keep the optic/head noticeably attentive without twisting the whole chassis.
+        head.xRot += headPitch * ((float) Math.PI / 180.0F) * 0.42F;
+        head.yRot += netHeadYaw * ((float) Math.PI / 180.0F) * 0.42F;
     }
 
     private static Step stepAt(float phase) {
@@ -309,8 +314,9 @@ public final class TripodModel extends EntityModel<TripodEntity> {
             float eased = t * t * (3.0F - 2.0F * t);
             hip = -hipAmplitude + 2.0F * hipAmplitude * eased;
             lift = (float) Math.sin(Math.PI * t);
-            knee = 0.66F * lift;
-            impact = (float) Math.pow(Math.max(0.0F, Math.cos(Math.PI * t)), 8.0);
+            knee = 0.78F * lift;
+            // A short impulse only as the foot reaches the ground, not at lift-off.
+            impact = (float) Math.pow(t, 12.0F);
         }
 
         float ankle = -hip * 0.48F - knee * 0.72F;
@@ -330,17 +336,32 @@ public final class TripodModel extends EntityModel<TripodEntity> {
         ModelPart[] p = leg.chain;
 
         // Distribute motion through every link so the joints remain one connected chain.
-        rotateOnAxis(p[0], leg.rotateAroundZ, step.hip() * 0.10F * sign * weight);
-        rotateOnAxis(p[1], leg.rotateAroundZ, step.hip() * 0.68F * sign * weight);
-        rotateOnAxis(p[2], leg.rotateAroundZ, step.hip() * 0.08F * sign * weight);
-        rotateOnAxis(p[3], leg.rotateAroundZ, step.hip() * 0.08F * sign * weight);
+        // Animate only the three principal joints. Intermediate links stay rigid
+        // under their parent instead of lagging and rotating independently.
+        rotateOnAxis(p[1], leg.rotateAroundZ, step.hip() * 0.78F * sign * weight);
         rotateOnAxis(p[4], leg.rotateAroundZ,
-                (step.knee() + step.hip() * 0.10F) * 0.72F * sign * weight);
-        rotateOnAxis(p[5], leg.rotateAroundZ, step.knee() * 0.30F * sign * weight);
-        rotateOnAxis(p[6], leg.rotateAroundZ, step.ankle() * 0.68F * sign * weight);
+                (step.knee() + step.hip() * 0.10F) * 0.88F * sign * weight);
+        rotateOnAxis(p[6], leg.rotateAroundZ, step.ankle() * 0.72F * sign * weight);
     }
 
-    /** Draw only the optic housing/lens for the full-bright emissive pass. */
+    /** Draw the translucent outer halo around the optic before its bright core. */
+    public void renderEyeGlow(PoseStack poseStack, VertexConsumer buffer,
+                              int packedLight, int packedOverlay) {
+        poseStack.pushPose();
+        root.translateAndRotate(poseStack);
+        head.translateAndRotate(poseStack);
+
+        float px = eyeLens.x / 16.0F;
+        float py = eyeLens.y / 16.0F;
+        float pz = eyeLens.z / 16.0F;
+        poseStack.translate(px, py, pz);
+        poseStack.scale(1.65F, 1.65F, 1.65F);
+        poseStack.translate(-px, -py, -pz);
+        eyeLens.render(poseStack, buffer, packedLight, packedOverlay);
+        poseStack.popPose();
+    }
+
+    /** Draw only the optic housing/lens for the full-bright emissive core pass. */
     public void renderEye(PoseStack poseStack, VertexConsumer buffer, int packedLight, int packedOverlay) {
         poseStack.pushPose();
         root.translateAndRotate(poseStack);
